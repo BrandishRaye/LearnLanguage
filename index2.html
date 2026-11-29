@@ -12,26 +12,43 @@ html{background:var(--deep)}
 body{margin:0;background:var(--shell);color:var(--lav);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
   padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom);min-height:100vh}
 main{max-width:720px;margin:0 auto;padding:14px 0 48px}
-h1{font:700 1.25rem/1.2 Georgia,"Times New Roman",serif;margin:6px 0 14px;letter-spacing:.01em}
+h1{font:700 1.25rem/1.2 Georgia,"Times New Roman",serif;margin:6px 0 14px}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
-.btn,button,select,input[type=email]{font:inherit;color:var(--lav);background:var(--deep);border:1px solid #5a52a0;border-radius:10px;padding:10px 14px}
+.btn,button,input[type=email]{font:inherit;color:var(--lav);background:var(--deep);border:1px solid #5a52a0;border-radius:10px;padding:10px 14px}
 .btn,button{cursor:pointer}
-.btn:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
+.btn:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
 input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 #go{flex:1;min-width:200px;background:var(--btn);border-color:var(--btn);color:#fff;font-weight:700;font-size:1.1rem;padding:16px;border-radius:14px}
 #go:disabled{opacity:.6;cursor:wait}
 #screen{position:relative;aspect-ratio:3/2;width:100%;background:#000;border:8px solid var(--deep);border-radius:14px;overflow:hidden}
 #game{position:absolute;inset:0}
+.ejs_virtualGamepad_parent,.ejs_virtualGamepad_open{display:none!important}
 #hint{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--muted)}
 #status{min-height:1.5em;color:var(--muted);margin:8px 2px}
 label.opt{display:flex;gap:8px;align-items:center}
 .card{background:var(--paper);color:var(--ink);border-radius:12px;padding:14px 16px;margin:12px 0}
 .card .id{margin:0 0 6px;color:#5a5680}
 .card .de{margin:0;font-size:1.15rem;font-weight:600}
+/* eigene Steuerung unter dem Bildschirm */
+#pad{margin:18px 0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#pad button{touch-action:none;background:var(--deep);color:var(--lav);font-weight:700;border-radius:14px;padding:0}
+#pad button.on{background:#5a52a0}
+.shoulder{display:flex;justify-content:space-between;margin-bottom:14px}
+.shoulder button{width:42%;height:48px}
+.main{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px}
+.dpad{display:grid;grid-template:repeat(3,56px)/repeat(3,56px);grid-template-areas:". u ." "l . r" ". d .";justify-self:start}
+.dpad .u{grid-area:u}.dpad .l{grid-area:l}.dpad .r{grid-area:r}.dpad .d{grid-area:d}
+.mid{display:flex;flex-direction:column;gap:10px}
+.mid button{width:84px;height:40px;font-size:.85rem}
+.ab{display:flex;gap:12px;justify-self:end;align-items:flex-end}
+.ab button{width:68px;height:68px;border-radius:50%;font-size:1.3rem;background:var(--btn);border-color:var(--btn);color:#fff}
+.ab button.on{background:#e0568a}
+.ab button:first-child{margin-bottom:-24px}
+.ab button:last-child{margin-top:-24px}
 details{margin-top:18px;color:var(--muted)}
-details input{width:100%;margin-top:8px}
+details input[type=email]{width:100%;margin-top:8px}
+#dbg{width:100%;background:#fff;border-radius:8px;margin-top:8px}
 small{color:var(--muted)}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -49,17 +66,33 @@ small{color:var(--muted)}
     <div id="hint">Wähle deine .gba-Datei. Sie bleibt auf deinem Gerät.</div>
   </div>
 
-  <div class="bar">
-    <button id="go" type="button">Text übersetzen (Taste T)</button>
-  </div>
+  <div class="bar"><button id="go" type="button">Text übersetzen (Taste T)</button></div>
   <div id="status" role="status" aria-live="polite"></div>
+  <div id="latest"></div>
+
+  <div id="pad" aria-label="Steuerung">
+    <div class="shoulder"><button data-k="10">L</button><button data-k="11">R</button></div>
+    <div class="main">
+      <div class="dpad">
+        <button class="u" data-k="4" aria-label="Hoch">▲</button>
+        <button class="l" data-k="6" aria-label="Links">◀</button>
+        <button class="r" data-k="7" aria-label="Rechts">▶</button>
+        <button class="d" data-k="5" aria-label="Runter">▼</button>
+      </div>
+      <div class="mid"><button data-k="2">Select</button><button data-k="3">Start</button></div>
+      <div class="ab"><button data-k="0">B</button><button data-k="8">A</button></div>
+    </div>
+  </div>
+
   <div id="log"></div>
 
   <details>
-    <summary>Einstellungen</summary>
-    <p>Optional: Mit deiner E-Mail-Adresse erlaubt der kostenlose Übersetzungsdienst MyMemory ein höheres Tageslimit. Sie wird nur in diesem Browser gespeichert.</p>
+    <summary>Einstellungen und Fehlersuche</summary>
+    <p>Optional: Mit deiner E-Mail-Adresse erlaubt der kostenlose Dienst MyMemory ein höheres Tageslimit. Sie wird nur in diesem Browser gespeichert.</p>
     <input id="mail" type="email" placeholder="deine@email.de" autocomplete="email">
-    <p><small>Tipp: Warte, bis der Text im Spiel komplett angezeigt wird, bevor du übersetzt.</small></p>
+    <p><small>Das sieht die Texterkennung beim letzten Versuch:</small></p>
+    <canvas id="dbg" width="10" height="10"></canvas>
+    <p><small id="raw"></small></p>
   </details>
 </main>
 
@@ -81,49 +114,76 @@ $('#rom').addEventListener('change', e => {
   window.EJS_gameName = f.name.replace(/\.(gba|zip)$/i, '');
   window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
   window.EJS_startOnLoaded = true;
+  window.EJS_defaultOptions = { 'virtual-gamepad': 'disabled' };
   const s = document.createElement('script');
   s.src = window.EJS_pathtodata + 'loader.js';
   document.body.appendChild(s);
   status('Emulator wird geladen …');
 });
 
-/* ---------- Screenshot + Bildaufbereitung ---------- */
+/* ---------- Eigene Steuerung ---------- */
+document.querySelectorAll('#pad button').forEach(b => {
+  const k = +b.dataset.k;
+  const send = v => { try { window.EJS_emulator.gameManager.simulateInput(0, k, v); } catch (e) {} };
+  b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('on'); send(1); });
+  ['pointerup', 'pointercancel'].forEach(t => b.addEventListener(t, () => { b.classList.remove('on'); send(0); }));
+  b.addEventListener('contextmenu', e => e.preventDefault());
+});
+
+/* ---------- Screenshot ---------- */
+function isBlank(bmp) {
+  const c = document.createElement('canvas'); c.width = 24; c.height = 16;
+  const x = c.getContext('2d'); x.drawImage(bmp, 0, 0, 24, 16);
+  const p = x.getImageData(0, 0, 24, 16).data;
+  let max = 0;
+  for (let i = 0; i < p.length; i += 4) max = Math.max(max, p[i], p[i + 1], p[i + 2]);
+  return max < 8;
+}
 async function grab() {
-  let bmp = null;
-  try {
-    const png = window.EJS_emulator.gameManager.screenshot();
-    bmp = await createImageBitmap(new Blob([png], { type: 'image/png' }));
-  } catch (e) {}
-  if (!bmp) {
-    const c = document.querySelector('#game canvas');
-    if (c) bmp = await createImageBitmap(c);
+  const em = window.EJS_emulator;
+  const tries = [
+    async () => createImageBitmap(new Blob([em.gameManager.screenshot()], { type: 'image/png' })),
+    async () => { await new Promise(r => requestAnimationFrame(r)); return createImageBitmap(document.querySelector('#game canvas')); }
+  ];
+  for (const t of tries) {
+    try { const b = await t(); if (b && !isBlank(b)) return b; } catch (e) {}
   }
-  return bmp;
+  return null;
 }
 
-function prep(bmp, crop) {
-  const sy = crop ? Math.floor(bmp.height * 0.6) : 0, sh = bmp.height - sy, k = 4;
+/* ---------- Bildaufbereitung: Textbox ausschneiden, vergrößern, schwarz-weiß ---------- */
+function prep(bmp) {
+  const W = bmp.width, H = bmp.height, crop = $('#crop').checked;
+  const sx = crop ? Math.round(W * .05) : 0, sy = crop ? Math.round(H * .73) : 0;
+  const sw = crop ? Math.round(W * .90) : W, sh = crop ? Math.round(H * .23) : H;
+  const k = 5, pad = 24;
   const c = document.createElement('canvas');
-  c.width = bmp.width * k; c.height = sh * k;
+  c.width = sw * k + pad * 2; c.height = sh * k + pad * 2;
   const x = c.getContext('2d');
-  x.imageSmoothingEnabled = false;
-  x.drawImage(bmp, 0, sy, bmp.width, sh, 0, 0, c.width, c.height);
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+  x.drawImage(bmp, sx, sy, sw, sh, pad, pad, sw * k, sh * k);
   const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
-  let sum = 0;
-  for (let i = 0; i < p.length; i += 4) { const g = .3 * p[i] + .59 * p[i + 1] + .11 * p[i + 2]; p[i] = g; sum += g; }
-  const th = sum / (p.length / 4);
-  let white = 0;
-  for (let i = 0; i < p.length; i += 4) { p[i] = p[i] > th ? 255 : 0; if (p[i]) white++; }
-  const invert = white < p.length / 8;           /* Text soll schwarz auf weiß sein */
-  for (let i = 0; i < p.length; i += 4) { const v = invert ? 255 - p[i] : p[i]; p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255; }
+  let dark = 0;
+  for (let i = 0; i < p.length; i += 4) {
+    const v = (.3 * p[i] + .59 * p[i + 1] + .11 * p[i + 2]) < 100 ? 0 : 255;
+    if (!v) dark++;
+    p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255;
+  }
+  if (dark > p.length / 8) for (let i = 0; i < p.length; i += 4) { p[i] = p[i + 1] = p[i + 2] = 255 - p[i]; }
   x.putImageData(d, 0, 0);
+  const dbg = $('#dbg'); dbg.width = c.width; dbg.height = c.height; dbg.getContext('2d').drawImage(c, 0, 0);
   return c;
 }
 
 /* ---------- Texterkennung ---------- */
 async function ocr(canvas) {
-  if (!worker) worker = await Tesseract.createWorker('ind');
+  if (!worker) {
+    worker = await Tesseract.createWorker('ind');
+    await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+  }
   const { data } = await worker.recognize(canvas);
+  $('#raw').textContent = 'Erkannt: ' + (data.text.trim() || '(nichts)');
   return data.text;
 }
 const clean = t => t.replace(/\s*\n\s*/g, ' ').replace(/[^\p{L}\p{N}\s.,!?'’":…-]/gu, '').replace(/\s{2,}/g, ' ').trim();
@@ -131,7 +191,6 @@ const clean = t => t.replace(/\s*\n\s*/g, ' ').replace(/[^\p{L}\p{N}\s.,!?'’":
 /* ---------- Übersetzung (Cache → Chrome → MyMemory) ---------- */
 let cache = {};
 try { cache = JSON.parse(localStorage.getItem('tc') || '{}'); } catch (e) {}
-
 async function viaChrome(t) {
   if (!('Translator' in self)) return null;
   try {
@@ -161,11 +220,13 @@ async function translate(t) {
 
 /* ---------- Ablauf ---------- */
 function addCard(id, de) {
+  const old = $('#latest').firstElementChild;
+  if (old) $('#log').prepend(old);
   const card = document.createElement('div'); card.className = 'card';
   const a = document.createElement('p'); a.className = 'id'; a.textContent = id;
   const b = document.createElement('p'); b.className = 'de'; b.textContent = de;
   card.append(a, b);
-  $('#log').prepend(card);
+  $('#latest').append(card);
 }
 async function run() {
   if (busy) return;
@@ -174,10 +235,10 @@ async function run() {
   try {
     status('Bild wird aufgenommen …');
     const bmp = await grab();
-    if (!bmp) throw new Error('Der Emulator liefert noch kein Bild.');
+    if (!bmp) throw new Error('Das Emulator-Bild ist leer oder nicht lesbar. Warte, bis das Spiel läuft, und versuche es erneut.');
     status('Text wird erkannt (beim ersten Mal dauert das etwas länger) …');
-    const text = clean(await ocr(prep(bmp, $('#crop').checked)));
-    if (text.length < 3) { status('Kein Text erkannt. Warte, bis der Text komplett da ist, oder schalte „Nur Textbox unten lesen“ um.'); return; }
+    const text = clean(await ocr(prep(bmp)));
+    if (text.length < 3) { status('Kein Text erkannt. Unter „Einstellungen und Fehlersuche“ siehst du, was die Texterkennung bekommen hat.'); return; }
     status('Übersetze …');
     addCard(text, await translate(text));
     status('Fertig.');
@@ -189,7 +250,7 @@ async function run() {
 }
 $('#go').addEventListener('click', run);
 window.addEventListener('keydown', e => {
-  if (e.code === 'KeyT' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) run();
+  if (e.code === 'KeyT' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) run();
 });
 $('#mail').value = localStorage.getItem('mail') || '';
 $('#mail').addEventListener('input', e => localStorage.setItem('mail', e.target.value.trim()));
