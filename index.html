@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GBA Sprachlern-Player</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<style>
+:root{--shell:#3b3470;--deep:#26224a;--lav:#d9d4f2;--paper:#eeecf8;--ink:#1d1a3a;--btn:#c2386b;--muted:#a9a3d6}
+*{box-sizing:border-box}
+html{background:var(--deep)}
+body{margin:0;background:var(--shell);color:var(--lav);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+  padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom);min-height:100vh}
+main{max-width:720px;margin:0 auto;padding:14px 0 48px}
+h1{font:700 1.25rem/1.2 Georgia,"Times New Roman",serif;margin:6px 0 14px;letter-spacing:.01em}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.btn,button,select,input[type=email]{font:inherit;color:var(--lav);background:var(--deep);border:1px solid #5a52a0;border-radius:10px;padding:10px 14px}
+.btn,button{cursor:pointer}
+.btn:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+#go{flex:1;min-width:200px;background:var(--btn);border-color:var(--btn);color:#fff;font-weight:700;font-size:1.1rem;padding:16px;border-radius:14px}
+#go:disabled{opacity:.6;cursor:wait}
+#screen{position:relative;aspect-ratio:3/2;width:100%;background:#000;border:8px solid var(--deep);border-radius:14px;overflow:hidden}
+#game{position:absolute;inset:0}
+#hint{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--muted)}
+#status{min-height:1.5em;color:var(--muted);margin:8px 2px}
+label.opt{display:flex;gap:8px;align-items:center}
+.card{background:var(--paper);color:var(--ink);border-radius:12px;padding:14px 16px;margin:12px 0}
+.card .id{margin:0 0 6px;color:#5a5680}
+.card .de{margin:0;font-size:1.15rem;font-weight:600}
+details{margin-top:18px;color:var(--muted)}
+details input{width:100%;margin-top:8px}
+small{color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>GBA Sprachlern-Player: Indonesisch → Deutsch</h1>
+
+  <div class="bar">
+    <label class="btn" for="rom">Spiel laden (.gba)</label>
+    <input id="rom" type="file" accept=".gba,.zip">
+    <label class="opt"><input id="crop" type="checkbox" checked> Nur Textbox unten lesen</label>
+  </div>
+
+  <div id="screen">
+    <div id="game"></div>
+    <div id="hint">Wähle deine .gba-Datei. Sie bleibt auf deinem Gerät.</div>
+  </div>
+
+  <div class="bar">
+    <button id="go" type="button">Text übersetzen (Taste T)</button>
+  </div>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="log"></div>
+
+  <details>
+    <summary>Einstellungen</summary>
+    <p>Optional: Mit deiner E-Mail-Adresse erlaubt der kostenlose Übersetzungsdienst MyMemory ein höheres Tageslimit. Sie wird nur in diesem Browser gespeichert.</p>
+    <input id="mail" type="email" placeholder="deine@email.de" autocomplete="email">
+    <p><small>Tipp: Warte, bis der Text im Spiel komplett angezeigt wird, bevor du übersetzt.</small></p>
+  </details>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const status = t => { $('#status').textContent = t; };
+let started = false, busy = false, worker = null, chromeTr = null;
+
+/* ---------- Emulator starten ---------- */
+$('#rom').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (started) { status('Bitte lade die Seite neu, um ein anderes Spiel zu starten.'); return; }
+  started = true;
+  $('#hint').remove();
+  window.EJS_player = '#game';
+  window.EJS_core = 'gba';
+  window.EJS_gameUrl = URL.createObjectURL(f);
+  window.EJS_gameName = f.name.replace(/\.(gba|zip)$/i, '');
+  window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
+  window.EJS_startOnLoaded = true;
+  const s = document.createElement('script');
+  s.src = window.EJS_pathtodata + 'loader.js';
+  document.body.appendChild(s);
+  status('Emulator wird geladen …');
+});
+
+/* ---------- Screenshot + Bildaufbereitung ---------- */
+async function grab() {
+  let bmp = null;
+  try {
+    const png = window.EJS_emulator.gameManager.screenshot();
+    bmp = await createImageBitmap(new Blob([png], { type: 'image/png' }));
+  } catch (e) {}
+  if (!bmp) {
+    const c = document.querySelector('#game canvas');
+    if (c) bmp = await createImageBitmap(c);
+  }
+  return bmp;
+}
+
+function prep(bmp, crop) {
+  const sy = crop ? Math.floor(bmp.height * 0.6) : 0, sh = bmp.height - sy, k = 4;
+  const c = document.createElement('canvas');
+  c.width = bmp.width * k; c.height = sh * k;
+  const x = c.getContext('2d');
+  x.imageSmoothingEnabled = false;
+  x.drawImage(bmp, 0, sy, bmp.width, sh, 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+  let sum = 0;
+  for (let i = 0; i < p.length; i += 4) { const g = .3 * p[i] + .59 * p[i + 1] + .11 * p[i + 2]; p[i] = g; sum += g; }
+  const th = sum / (p.length / 4);
+  let white = 0;
+  for (let i = 0; i < p.length; i += 4) { p[i] = p[i] > th ? 255 : 0; if (p[i]) white++; }
+  const invert = white < p.length / 8;           /* Text soll schwarz auf weiß sein */
+  for (let i = 0; i < p.length; i += 4) { const v = invert ? 255 - p[i] : p[i]; p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255; }
+  x.putImageData(d, 0, 0);
+  return c;
+}
+
+/* ---------- Texterkennung ---------- */
+async function ocr(canvas) {
+  if (!worker) worker = await Tesseract.createWorker('ind');
+  const { data } = await worker.recognize(canvas);
+  return data.text;
+}
+const clean = t => t.replace(/\s*\n\s*/g, ' ').replace(/[^\p{L}\p{N}\s.,!?'’":…-]/gu, '').replace(/\s{2,}/g, ' ').trim();
+
+/* ---------- Übersetzung (Cache → Chrome → MyMemory) ---------- */
+let cache = {};
+try { cache = JSON.parse(localStorage.getItem('tc') || '{}'); } catch (e) {}
+
+async function viaChrome(t) {
+  if (!('Translator' in self)) return null;
+  try {
+    if (!chromeTr) {
+      const o = { sourceLanguage: 'id', targetLanguage: 'de' };
+      if ((await Translator.availability(o)) === 'unavailable') return null;
+      chromeTr = await Translator.create(o);
+    }
+    return await chromeTr.translate(t);
+  } catch (e) { return null; }
+}
+async function viaMyMemory(t) {
+  const mail = localStorage.getItem('mail') || '';
+  const u = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(t.slice(0, 450)) +
+            '&langpair=id|de' + (mail ? '&de=' + encodeURIComponent(mail) : '');
+  const j = await (await fetch(u)).json();
+  if (j.responseStatus != 200) throw new Error(j.responseDetails || 'Übersetzungsdienst nicht erreichbar');
+  return j.responseData.translatedText;
+}
+async function translate(t) {
+  if (cache[t]) return cache[t];
+  const out = (await viaChrome(t)) || (await viaMyMemory(t));
+  cache[t] = out;
+  try { localStorage.setItem('tc', JSON.stringify(cache)); } catch (e) {}
+  return out;
+}
+
+/* ---------- Ablauf ---------- */
+function addCard(id, de) {
+  const card = document.createElement('div'); card.className = 'card';
+  const a = document.createElement('p'); a.className = 'id'; a.textContent = id;
+  const b = document.createElement('p'); b.className = 'de'; b.textContent = de;
+  card.append(a, b);
+  $('#log').prepend(card);
+}
+async function run() {
+  if (busy) return;
+  if (!started) { status('Lade zuerst ein Spiel.'); return; }
+  busy = true; $('#go').disabled = true;
+  try {
+    status('Bild wird aufgenommen …');
+    const bmp = await grab();
+    if (!bmp) throw new Error('Der Emulator liefert noch kein Bild.');
+    status('Text wird erkannt (beim ersten Mal dauert das etwas länger) …');
+    const text = clean(await ocr(prep(bmp, $('#crop').checked)));
+    if (text.length < 3) { status('Kein Text erkannt. Warte, bis der Text komplett da ist, oder schalte „Nur Textbox unten lesen“ um.'); return; }
+    status('Übersetze …');
+    addCard(text, await translate(text));
+    status('Fertig.');
+  } catch (e) {
+    status('Fehler: ' + e.message);
+  } finally {
+    busy = false; $('#go').disabled = false;
+  }
+}
+$('#go').addEventListener('click', run);
+window.addEventListener('keydown', e => {
+  if (e.code === 'KeyT' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) run();
+});
+$('#mail').value = localStorage.getItem('mail') || '';
+$('#mail').addEventListener('input', e => localStorage.setItem('mail', e.target.value.trim()));
+</script>
+</body>
+</html>
